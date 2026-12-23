@@ -23,6 +23,7 @@
 #include "hw.h"
 #include "rf.h"
 #include "dt_gfx.h"
+#include "dt_cjk.h"
 #ifdef DT_FV2_USB
 #include "usb.h"
 #endif
@@ -721,10 +722,10 @@ static void ui_touch_cal_exec(void) {
   lcd_set_orient(0);
 #endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
-  text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
-  text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
-  text(LCD_W / 2, 380, &dt_font_body, C_TEXT, C_BG, 1, "with a fingernail or stylus.");
-  text(LCD_W / 2, 430, &dt_font_body, C_MUTED, C_BG, 1, "Any key: skip (keys still work everything)");
+  text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, CN("Touch calibration", "触摸校准"));
+  text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, CN("Touch the centre of each yellow cross", "触摸每个黄色十字的中心"));
+  text(LCD_W / 2, 380, &dt_font_body, C_TEXT, C_BG, 1, CN("with a fingernail or stylus.", "请用指甲或触控笔。"));
+  text(LCD_W / 2, 430, &dt_font_body, C_MUTED, C_BG, 1, CN("Any key: skip (keys still work everything)", "按任意键跳过（按键仍可操作所有功能）"));
   while (buttons()) chThdSleepMilliseconds(10);
   {
     // Opened by a tap on its Settings row: wait for that finger to lift, or the
@@ -763,7 +764,7 @@ static void ui_touch_cal_exec(void) {
       config_save();
     } else {
       fill(0, 500, LCD_W, 80, C_BG);
-      text(LCD_W / 2, 520, &dt_font_body, C_BAD, C_BG, 1, "Touch calibration failed - try again");
+      text(LCD_W / 2, 520, &dt_font_body, C_BAD, C_BG, 1, CN("Touch calibration failed - try again", "触摸校准失败，请重试"));
       chThdSleepMilliseconds(1200);
     }
   }
@@ -858,8 +859,8 @@ static void stop(const char *a, const char *b) {
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, a);
   text(LCD_W / 2, 370, &dt_font_body, C_TEXT, C_BG, 1, b);
-  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the middle button");
-  text(LCD_W / 2, 466, &dt_font_body, C_MUTED, C_BG, 1, "and copy the stock update.bin to the drive.");
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, CN("To go back to stock: power on holding the middle button", "恢复原厂固件：按住中间键开机"));
+  text(LCD_W / 2, 466, &dt_font_body, C_MUTED, C_BG, 1, CN("and copy the stock update.bin to the drive.", "并将原厂 update.bin 复制到该盘符。"));
   for (;;) delay_ms(100);
 }
 
@@ -876,7 +877,7 @@ __attribute__((noreturn)) void fault_show_pc(uint32_t pc, int valid) {
   if (valid) p = fmt_hex(p, pc, 8);
   memcpy(p, "  cause ", 8);
   fmt_hex(p + 8, REG(0xE000ED28), 8);
-  stop("DipStick crashed", b);
+  stop(CN("DipStick crashed", "DipStick 崩溃"), b);
   for (;;) {}
 }
 #endif
@@ -908,14 +909,14 @@ int main(void) {
   bat_init();
   touch_init();
   fill(0, 0, LCD_W, LCD_H, C_BG);
-  if (!xtal) stop("Clock crystal not running", "DipStick cannot measure without it.");
+  if (!xtal) stop(CN("Clock crystal not running", "晶振未起振"), CN("DipStick cannot measure without it.", "没有它 DipStick 无法测量。"));
   text(LCD_W / 2, 380, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
   int rf = rf_init();
-  if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
+  if (!(rf & RF_ADC_RUNNING)) stop(CN("Receiver sampling did not start", "接收机采样未启动"), CN("Please report this.", "请报告此问题。"));
 #ifdef DT_FV3                               // never run on a real unit: say what was found, for reports
-  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "Experimental build for the NanoVNA-F V3");
-  text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, rf_v3_lmx() ? "Synthesizers: LMX type" : "Synthesizers: MAX type");
-  if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 492, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, CN("Experimental build for the NanoVNA-F V3", "NanoVNA-F V3 实验版"));
+  text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, rf_v3_lmx() ? CN("Synthesizers: LMX type", "本振芯片：LMX 型") : CN("Synthesizers: MAX type", "本振芯片：MAX 型"));
+  if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 492, &dt_font_body, C_BAD, C_BG, 1, CN("Signal source does not answer", "信号源无响应"));
   delay_ms(3000);
 #endif
 #ifdef DT_F1                                // never run on a real unit: say so, for reports
@@ -934,7 +935,7 @@ int main(void) {
   delay_ms(4000);
 #elif !defined(DT_FV3)
   if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
-    text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
+    text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, CN("Signal source does not answer", "信号源无响应"));
     delay_ms(3000);
   }
 #endif
@@ -945,9 +946,9 @@ int main(void) {
     // to flash here; a setting changed afterwards is saved as usual.
     config._brightness = 100;
     DT_CFG_FLAGS_RAW &= (uint8_t)~0x01;     // DT_FLAG_ROT_ALT: screen the usual way up
-    text(LCD_W / 2, 440, &dt_font_body, C_ACCENT, C_BG, 1, "Safe start");
-    text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, "Full brightness, screen upright.");
-    text(LCD_W / 2, 492, &dt_font_body, C_MUTED, C_BG, 1, "Let go of the key.");
+    text(LCD_W / 2, 440, &dt_font_body, C_ACCENT, C_BG, 1, CN("Safe start", "安全启动"));
+    text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, CN("Full brightness, screen upright.", "最大亮度，屏幕正置。"));
+    text(LCD_W / 2, 492, &dt_font_body, C_MUTED, C_BG, 1, CN("Let go of the key.", "请松开按键。"));
     for (int n = 0; n < 1000 && (buttons() & BTN_LEFT); n++) delay_ms(10);
     delay_ms(1500);
   }

@@ -4,10 +4,17 @@
  */
 #include <string.h>
 #include "dt_gfx.h"
+#ifdef DT_CJK
+#include "dt_cjk.h"
+#endif
 
 #define DT_MAX_PRIMS   150
 #define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
+#ifdef DT_CJK
+#define DT_TEXT_POOL  4096                     // UTF-8 strings take more room than ASCII
+#else
 #define DT_TEXT_POOL  2048
+#endif
 
 enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS };
 
@@ -158,10 +165,24 @@ static const dt_glyph_t *glyph(const dt_font_t *f, uint8_t ch) {
 
 static int text_width_px(const dt_font_t *f, const char *s) {
   int w = 0;
+#ifdef DT_CJK
+  while (*s) {
+    if ((unsigned char)*s < 0xC0) {          // ASCII and the fonts' own symbol bytes
+      const dt_glyph_t *g = glyph(f, (uint8_t)*s++);
+      if (g) w += g->adv;
+    } else {
+      dt_cjk_glyph_t cg;
+      uint32_t cp = dt_cjk_next(&s);
+      if (dt_cjk_get(f, cp, &cg)) w += cg.adv * cg.scale;
+      else { const dt_glyph_t *g = glyph(f, '?'); if (g) w += g->adv; }
+    }
+  }
+#else
   for (; *s; s++) {
     const dt_glyph_t *g = glyph(f, (uint8_t)*s);
     if (g) w += g->adv;
   }
+#endif
   return w;
 }
 
@@ -260,14 +281,55 @@ static void draw_glyph(int gx, int gy, const dt_font_t *f, const dt_glyph_t *g, 
   }
 }
 
+#ifdef DT_CJK
+// 1-bit CJK cell: set pixels are filled as scale x scale blocks
+static void draw_cjk_glyph(int gx, int gy, const dt_cjk_glyph_t *cg, dt_color_t c) {
+  int sc = cg->scale, w = cg->w, h = cg->h;
+  int r0 = (band_y - gy) / sc, r1 = (band_y + band_h - gy + sc - 1) / sc;
+  if (r0 < 0) r0 = 0;
+  if (r1 > h) r1 = h;
+  for (int r = r0; r < r1; r++) {
+    for (int col = 0; col < w; col++) {
+      int i = r * w + col;
+      if (cg->bits[i >> 3] & (0x80 >> (i & 7)))
+        fill(gx + col * sc, gy + r * sc, sc, sc, c);
+    }
+  }
+}
+#endif
+
 static void draw_text(const dt_prim_t *p) {
   int x = p->x;
+#ifdef DT_CJK
+  const dt_font_t *f = p->u.t.f;
+  const char *s = p->u.t.s;
+  while (*s) {
+    if ((unsigned char)*s < 0xC0) {
+      const dt_glyph_t *g = glyph(f, (uint8_t)*s++);
+      if (!g) continue;
+      draw_glyph(x + g->xo, p->y + g->yo, f, g, p->c);
+      x += g->adv;
+    } else {
+      dt_cjk_glyph_t cg;
+      uint32_t cp = dt_cjk_next(&s);
+      if (!dt_cjk_get(f, cp, &cg)) {
+        const dt_glyph_t *g = glyph(f, '?');
+        if (g) { draw_glyph(x + g->xo, p->y + g->yo, f, g, p->c); x += g->adv; }
+        continue;
+      }
+      int gh = cg.h * cg.scale, lh = dt_cjk_line_px(f);
+      draw_cjk_glyph(x, p->y + (lh > gh ? (lh - gh) / 2 : 0), &cg, p->c);
+      x += cg.adv * cg.scale;
+    }
+  }
+#else
   for (const char *s = p->u.t.s; *s; s++) {
     const dt_glyph_t *g = glyph(p->u.t.f, (uint8_t)*s);
     if (!g) continue;
     draw_glyph(x + g->xo, p->y + g->yo, p->u.t.f, g, p->c);
     x += g->adv;
   }
+#endif
 }
 
 // Even-odd scanline fill, sampling each row at its center

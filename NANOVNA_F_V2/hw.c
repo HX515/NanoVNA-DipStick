@@ -29,6 +29,9 @@
  */
 #include <string.h>
 #include "hw.h"
+#ifdef DT_CJK
+#include "dt_cjk.h"
+#endif
 #if defined(DT_FV2_REVC) && !defined(DT_F1)
 /* Rev.C: a screen that reads ID 00 00 00 is reset and set up in lcd_init, as the stock firmware does
    (issue 238: it stayed white). Run on two such units with the screen test build. */
@@ -456,7 +459,21 @@ static uint16_t blend(uint16_t fg, uint16_t bg, int a) {   /* a = 0..15 */
 
 int text_width(const dt_font_t *f, const char *s) {
   int w = 0;
+#ifdef DT_CJK
+  while (*s) {
+    if ((unsigned char)*s < 0xC0) {
+      uint8_t c = (uint8_t)*s++;
+      if (c >= f->first && c <= f->last) w += f->g[c - f->first].adv;
+    } else {
+      dt_cjk_glyph_t cg;
+      uint32_t cp = dt_cjk_next(&s);
+      if (dt_cjk_get(f, cp, &cg)) w += cg.adv * cg.scale;
+      else if ('?' >= f->first && '?' <= f->last) w += f->g['?' - f->first].adv;
+    }
+  }
+#else
   for (; *s; s++) { uint8_t c = *s; if (c >= f->first && c <= f->last) w += f->g[c - f->first].adv; }
+#endif
   return w;
 }
 
@@ -473,6 +490,99 @@ static void tb_max(int i, int a) {
 static uint8_t tbuf[TBUF_PX];
 #define TB_GET(i) tbuf[i]
 #endif
+#ifdef DT_CJK
+static void tb_set(int i, int a) {
+#ifdef DT_FV2_REVC
+  tb_max(i, a);
+#else
+  if (a > tbuf[i]) tbuf[i] = (uint8_t)a;
+#endif
+}
+void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align, const char *s) {
+  if (align == 1) x -= text_width(f, s) / 2;
+  if (align == 2) x -= text_width(f, s);
+  uint16_t ramp[16];
+  for (int a = 0; a < 16; a++) ramp[a] = blend(fg, bg, a);
+  int top = 1 << 30, bot = -(1 << 30), lft = 1 << 30, rgt = -(1 << 30), cx = x;
+  const char *p = s;
+  while (*p) {                                       /* bounding box of the inked area */
+    if ((unsigned char)*p < 0xC0) {
+      uint8_t ch = (uint8_t)*p++;
+      if (ch < f->first || ch > f->last) continue;
+      const dt_glyph_t *g = &f->g[ch - f->first];
+      if (g->w && g->h) {
+        if (cx + g->xo < lft) lft = cx + g->xo;
+        if (cx + g->xo + g->w > rgt) rgt = cx + g->xo + g->w;
+        if (y + g->yo < top) top = y + g->yo;
+        if (y + g->yo + g->h > bot) bot = y + g->yo + g->h;
+      }
+      cx += g->adv;
+    } else {
+      dt_cjk_glyph_t cg;
+      uint32_t cp = dt_cjk_next(&p);
+      if (!dt_cjk_get(f, cp, &cg)) continue;
+      int gw = cg.w * cg.scale, gh = cg.h * cg.scale;
+      int gy = y + (dt_cjk_line_px(f) - gh) / 2;
+      if (cx < lft) lft = cx;
+      if (cx + gw > rgt) rgt = cx + gw;
+      if (gy < top) top = gy;
+      if (gy + gh > bot) bot = gy + gh;
+      cx += cg.adv * cg.scale;
+    }
+  }
+  if (lft < 0) lft = 0;
+  if (top < 0) top = 0;
+  if (rgt > LCD_W) rgt = LCD_W;
+  if (bot > LCD_H) bot = LCD_H;
+  int bw = rgt - lft, bh = bot - top;
+  if (bw <= 0 || bh <= 0 || bw * bh > TBUF_PX) return;
+#ifdef DT_FV2_REVC
+  memset(tbuf, 0, (size_t)(bw * bh + 1) / 2);
+#else
+  memset(tbuf, 0, (size_t)(bw * bh));
+#endif
+  p = s;
+  while (*p) {
+    if ((unsigned char)*p < 0xC0) {
+      uint8_t ch = (uint8_t)*p++;
+      if (ch < f->first || ch > f->last) continue;
+      const dt_glyph_t *g = &f->g[ch - f->first];
+      int w = g->w, h = g->h, gx = x + g->xo - lft, gy = y + g->yo - top;
+      x += g->adv;
+      const uint8_t *d = f->bits + g->off;
+      for (int pos = 0, n = w * h; pos < n;) {
+        int a, run;
+        if (!f->rle) { a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4); run = 1; }
+        else { uint8_t v = *d++; a = v >> 4; run = (v & 15) + 1; }
+        for (int k = 0; k < run && pos < n; k++, pos++) {
+          int px = gx + pos % w, py = gy + pos / w;
+          if (px >= 0 && px < bw && py >= 0 && py < bh) tb_set(py * bw + px, a);
+        }
+      }
+    } else {
+      dt_cjk_glyph_t cg;
+      uint32_t cp = dt_cjk_next(&p);
+      if (!dt_cjk_get(f, cp, &cg)) continue;
+      int sc = cg.scale, w = cg.w, h = cg.h;
+      int gx = x - lft, gy = y + (dt_cjk_line_px(f) - h * sc) / 2 - top;
+      x += cg.adv * sc;
+      for (int r = 0; r < h; r++) {
+        for (int c = 0; c < w; c++) {
+          int i = r * w + c;
+          if (!(cg.bits[i >> 3] & (0x80 >> (i & 7)))) continue;
+          for (int dy = 0; dy < sc; dy++)
+            for (int dx = 0; dx < sc; dx++) {
+              int px = gx + c * sc + dx, py = gy + r * sc + dy;
+              if (px >= 0 && px < bw && py >= 0 && py < bh) tb_set(py * bw + px, 15);
+            }
+        }
+      }
+    }
+  }
+  lcd_window(lft, top, bw, bh);
+  for (int i = 0; i < bw * bh; i++) LCD_DAT = ramp[TB_GET(i)];
+}
+#else
 void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align, const char *s) {
   if (align == 1) x -= text_width(f, s) / 2;
   if (align == 2) x -= text_width(f, s);
@@ -529,6 +639,7 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
   lcd_window(lft, top, bw, bh);
   for (int i = 0; i < bw * bh; i++) LCD_DAT = ramp[TB_GET(i)];
 }
+#endif
 
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
   lcd_window(x, y, w, h);

@@ -33,10 +33,11 @@ endif
 OUT     = build/NanoVNA-$(BOARD)_DipStick-$(VERSION)
 V3VERSION = V2.0-test2
 ifeq ($(V3),1)
-DEFS   := $(filter-out -DDT_FV2_USB,$(DEFS)) -DDT_FV3
+DEFS   := $(filter-out -DDT_FV2_USB,$(DEFS)) -DDT_FV3 -DDT_CJK
 USB     =
 LD      = link_v3.ld
 RF      = rf_v3.c
+SRCS   += ../vna_modules/dt_cjk.c dt_fonts_cjk20.c
 OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
